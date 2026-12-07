@@ -75,6 +75,8 @@ def main(page: ft.Page):
         except Exception:
             pass
 
+    app_state = {"ready": False}
+
     async def init_storage():
         global DATA_DIR, DB_PATH, FILES_DIR
         DATA_DIR = await ft.get_application_documents_directory()
@@ -104,6 +106,8 @@ def main(page: ft.Page):
         """)
 
     def refresh_events():
+        if not app_state["ready"]:
+            return
         rows = db_query("SELECT * FROM events ORDER BY done ASC, event_date ASC, id DESC")
         event_list.controls.clear()
 
@@ -148,6 +152,9 @@ def main(page: ft.Page):
         page.update()
 
     def add_event(e):
+        if not app_state["ready"]:
+            snack("数据正在初始化，请稍等")
+            return
         title = (event_title.value or "").strip()
         date_text = (event_date.value or "").strip()
         note = (event_note.value or "").strip()
@@ -171,14 +178,20 @@ def main(page: ft.Page):
         snack("事件已添加")
 
     def set_event_done(event_id, value):
+        if not app_state["ready"]:
+            return
         db_execute("UPDATE events SET done = ? WHERE id = ?", (1 if value else 0, event_id))
         refresh_events()
 
     def delete_event(event_id):
+        if not app_state["ready"]:
+            return
         db_execute("DELETE FROM events WHERE id = ?", (event_id,))
         refresh_events()
 
     def refresh_files(query=""):
+        if not app_state["ready"]:
+            return
         q = (query or "").strip()
         if q:
             rows = db_query(
@@ -236,6 +249,8 @@ def main(page: ft.Page):
             snack("无法直接打开，文件保存在：" + path)
 
     def delete_file(file_id, path):
+        if not app_state["ready"]:
+            return
         db_execute("DELETE FROM files WHERE id = ?", (file_id,))
         try:
             abs_path = os.path.abspath(path)
@@ -248,6 +263,9 @@ def main(page: ft.Page):
         snack("文件已删除")
 
     async def import_picked_files(files):
+        if not app_state["ready"]:
+            snack("数据正在初始化，请稍等")
+            return
         if not FILES_DIR:
             snack("数据目录还没准备好，稍后再试")
             return
@@ -541,9 +559,13 @@ def main(page: ft.Page):
     )
 
     async def init_app():
-        await init_storage()
-        refresh_events()
-        refresh_files()
+        try:
+            await init_storage()
+            app_state["ready"] = True
+            refresh_events()
+            refresh_files()
+        except Exception as ex:
+            snack("初始化失败：" + str(ex))
 
     page.add(ft.Column([main_container], expand=True), nav_bar)
     page.run_task(init_app)
