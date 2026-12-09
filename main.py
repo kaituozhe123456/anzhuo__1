@@ -9,8 +9,8 @@ from pathlib import Path
 
 import flet as ft
 
-STUDY_SECONDS = 20 * 60
-REST_SECONDS = 5 * 60
+STUDY_SECONDS = 30 * 60
+REST_SECONDS = 10 * 60
 
 DATA_DIR = ""
 DB_PATH = ""
@@ -76,6 +76,7 @@ def main(page: ft.Page):
             pass
 
     app_state = {"ready": False}
+    data_status = ft.Text("数据初始化中...", size=11, color="grey")
 
     async def init_storage():
         global DATA_DIR, DB_PATH, FILES_DIR
@@ -153,7 +154,9 @@ def main(page: ft.Page):
 
     def add_event(e):
         if not app_state["ready"]:
-            snack("数据正在初始化，请稍等")
+            data_status.value = "数据还没准备好，请稍等"
+            data_status.color = "#FF3B30"
+            page.update()
             return
         title = (event_title.value or "").strip()
         date_text = (event_date.value or "").strip()
@@ -174,6 +177,8 @@ def main(page: ft.Page):
         )
         event_title.value = ""
         event_note.value = ""
+        event_feedback.value = "已添加：" + title
+        event_feedback.color = "#34C759"
         refresh_events()
         snack("事件已添加")
 
@@ -304,24 +309,21 @@ def main(page: ft.Page):
             refresh_files(file_search.value)
             snack(f"已导入 {count} 个文件")
 
-    async def pick_files(e):
+    def on_file_picker_result(e):
+        if getattr(e, "files", None):
+            page.run_task(import_picked_files, e.files)
+
+    file_picker.on_result = on_file_picker_result
+
+    async def handle_picker_awaitable(awaitable):
         try:
-            result = file_picker.pick_files(allow_multiple=True, with_data=True)
-            if inspect.isawaitable(result):
-                result = await result
-            await import_picked_files(result)
-        except TypeError:
-            try:
-                result = file_picker.pick_files(allow_multiple=True)
-                if inspect.isawaitable(result):
-                    result = await result
+            result = await awaitable
+            if result:
                 await import_picked_files(result)
-            except Exception as ex:
-                snack("选择文件失败：" + str(ex))
         except Exception as ex:
             snack("选择文件失败：" + str(ex))
 
-    timer_text = ft.Text("20:00", size=72, weight="bold", color="#1A1A1A")
+    timer_text = ft.Text("30:00", size=72, weight="bold", color="#1A1A1A")
     status_text = ft.Text("准备学习", size=30, weight="bold", color="#FF3B30")
     timer_state = {
         "mode": "study",
@@ -402,6 +404,7 @@ def main(page: ft.Page):
         btn_timer.text = "开始"
         apply_timer_ui()
 
+    event_feedback = ft.Text("", size=12, color="#34C759")
     event_title = ft.TextField(
         label="事件标题",
         hint_text="例如：交实验报告",
@@ -442,6 +445,7 @@ def main(page: ft.Page):
                         shape=ft.RoundedRectangleBorder(radius=12),
                     ),
                 ),
+                event_feedback,
             ], spacing=10),
         ),
         event_list,
@@ -455,7 +459,19 @@ def main(page: ft.Page):
     file_list = ft.ListView(expand=True, spacing=0, padding=10)
 
     def on_import_click(e):
-        page.run_task(pick_files, e)
+        if not app_state["ready"]:
+            data_status.value = "数据还没准备好，请稍等"
+            data_status.color = "#FF3B30"
+            page.update()
+            return
+        try:
+            result = file_picker.pick_files(allow_multiple=True)
+            if inspect.isawaitable(result):
+                page.run_task(handle_picker_awaitable, result)
+            elif result:
+                page.run_task(import_picked_files, result)
+        except Exception as ex:
+            snack("选择文件失败：" + str(ex))
 
     view_files = ft.Column([
         ft.Container(
@@ -525,6 +541,11 @@ def main(page: ft.Page):
                 ),
                 ft.Container(height=10),
                 ft.Text(
+                    "学习 30 分钟 / 休息 10 分钟",
+                    size=12,
+                    color="grey",
+                ),
+                ft.Text(
                     "计时按结束时间计算，切后台再回来会比原来准。",
                     size=11,
                     color="grey",
@@ -562,12 +583,17 @@ def main(page: ft.Page):
         try:
             await init_storage()
             app_state["ready"] = True
+            data_status.value = "数据已就绪"
+            data_status.color = "#34C759"
             refresh_events()
             refresh_files()
         except Exception as ex:
+            data_status.value = "初始化失败：" + str(ex)
+            data_status.color = "#FF3B30"
+            page.update()
             snack("初始化失败：" + str(ex))
 
-    page.add(ft.Column([main_container], expand=True), nav_bar)
+    page.add(ft.Column([data_status, main_container], expand=True), nav_bar)
     page.run_task(init_app)
     page.run_task(timer_loop)
 
