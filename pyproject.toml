@@ -1,9 +1,8 @@
 [project]
-name = "anzhuo"
+name = "daily-assistant"
 version = "1.0.0"
-description = "Shang Shang Qian App"
-requires-python = ">=3.9"
+description = "Daily Assistant"
+requires-python = ">=3.10"
 
 [tool.flet]
-product = "尚上签"
-icon = "asset/icon.png"
+product = "DailyAssistant"
